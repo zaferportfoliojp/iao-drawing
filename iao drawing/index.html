@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>IAO Drawing</title>
+  <style>
+    :root {
+      --bg: #111827; --panel: #1f2937; --accent: #3b82f6; --text: #e5e7eb;
+      --muted: #9ca3af; --danger: #ef4444; --success: #10b981;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+      display: grid; grid-template-rows: auto 1fr; height: 100vh;
+    }
+    header {
+      background: var(--panel); border-bottom: 1px solid #374151;
+      padding: 10px 12px; display: grid; gap: 10px;
+      grid-template-columns: 1fr auto auto auto auto auto; align-items: center;
+    }
+    .brand { font-weight: 700; letter-spacing: 0.2px; }
+    .toolbar, .pages, .actions { display: flex; gap: 8px; align-items: center; }
+    .btn {
+      background: #111827; color: var(--text); border: 1px solid #374151;
+      padding: 8px 10px; border-radius: 8px; cursor: pointer;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .btn.active { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(59,130,246,.25) inset; }
+    .btn.danger { border-color: var(--danger); color: #fecaca; }
+    .btn.success { border-color: var(--success); color: #d1fae5; }
+    input[type="color"], input[type="range"], select {
+      background: #111827; color: var(--text); border: 1px solid #374151;
+      border-radius: 8px; padding: 6px; height: 36px;
+    }
+    input[type="range"] { height: 36px; width: 140px; }
+    main { display: grid; grid-template-columns: 260px 1fr; gap: 12px; padding: 12px; }
+    .side {
+      background: var(--panel); border: 1px solid #374151; border-radius: 12px; padding: 12px;
+      display: grid; gap: 12px; align-content: start;
+    }
+    .section-title { font-size: 14px; color: var(--muted); margin-bottom: 6px; }
+    .swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+    .swatch {
+      width: 32px; height: 32px; border-radius: 8px; border: 1px solid #374151; cursor: pointer;
+    }
+    .canvas-wrap {
+      background: var(--panel); border: 1px solid #374151; border-radius: 12px; padding: 8px;
+      display: grid; align-content: center; justify-content: center; position: relative;
+    }
+    canvas { background: #ffffff; border-radius: 8px; touch-action: none; }
+    .status {
+      position: absolute; bottom: 8px; right: 12px; font-size: 12px; color: var(--muted);
+      background: rgba(17,24,39,.7); padding: 4px 8px; border-radius: 6px;
+    }
+    .hint { font-size: 12px; color: var(--muted); }
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; }
+      header { grid-template-columns: 1fr; grid-auto-flow: row; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">IAO Drawing</div>
+    <div class="toolbar">
+      <button class="btn active" id="penBtn" title="Brush">Brush</button>
+      <button class="btn" id="eraserBtn" title="Eraser">Eraser</button>
+      <button class="btn" id="fillBtn" title="Fill canvas">Fill</button>
+      <button class="btn" id="clearBtn" title="Clear canvas">Clear</button>
+      <button class="btn" id="undoBtn" title="Undo">Undo</button>
+      <button class="btn" id="redoBtn" title="Redo">Redo</button>
+    </div>
+    <div class="toolbar">
+      <input type="color" id="colorPicker" value="#1f2937" title="Color"/>
+      <input type="range" id="sizePicker" min="1" max="60" value="8" title="Brush size"/>
+      <span id="sizeLabel" class="hint">8 px</span>
+    </div>
+    <div class="pages">
+      <select id="pageSelect" title="Pages"></select>
+      <button class="btn success" id="addPageBtn">+ Page</button>
+      <button class="btn danger" id="deletePageBtn">Delete</button>
+    </div>
+    <div class="actions">
+      <button class="btn" id="exportBtn">Export PNG</button>
+      <button class="btn" id="saveBtn">Save</button>
+      <button class="btn" id="resetAllBtn">Reset All</button>
+    </div>
+  </header>
+
+  <main>
+    <aside class="side">
+      <div>
+        <div class="section-title">Quick colors</div>
+        <div class="swatches" id="swatches"></div>
+      </div>
+      <div>
+        <div class="section-title">Tips</div>
+        <ul class="hint">
+          <li>Draw with mouse or touch. Hold to paint.</li>
+          <li>Eraser paints white; Fill floods the canvas.</li>
+          <li>Pages are saved locally—export to share.</li>
+        </ul>
+      </div>
+      <div>
+        <div class="section-title">Shortcuts</div>
+        <ul class="hint">
+          <li>B: Brush, E: Eraser, F: Fill</li>
+          <li>Ctrl+Z / Ctrl+Y: Undo/Redo</li>
+          <li>Ctrl+S: Save page</li>
+        </ul>
+      </div>
+    </aside>
+
+    <section class="canvas-wrap">
+      <canvas id="canvas" width="1000" height="700"></canvas>
+      <div class="status" id="status">Brush • 8 px • #1f2937</div>
+    </section>
+  </main>
+
+  <script>
+    // --- Elements ---
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+    const colorPicker = document.getElementById('colorPicker');
+    const sizePicker = document.getElementById('sizePicker');
+    const sizeLabel = document.getElementById('sizeLabel');
+    const statusEl = document.getElementById('status');
+
+    const penBtn = document.getElementById('penBtn');
+    const eraserBtn = document.getElementById('eraserBtn');
+    const fillBtn = document.getElementById('fillBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const undoBtn = document.getElementById('undoBtn');
+    const redoBtn = document.getElementById('redoBtn');
+
+    const pageSelect = document.getElementById('pageSelect');
+    const addPageBtn = document.getElementById('addPageBtn');
+    const deletePageBtn = document.getElementById('deletePageBtn');
+
+    const exportBtn = document.getElementById('exportBtn');
+    const saveBtn = document.getElementById('saveBtn');
+    const resetAllBtn = document.getElementById('resetAllBtn');
+
+    // --- Config ---
+    const SWATCHES = ['#000000','#ffffff','#ef4444','#f59e0b','#fbbf24','#10b981','#22c55e','#3b82f6','#6366f1','#8b5cf6','#ec4899','#6b7280'];
+    const STORAGE_KEY = 'iao-drawing.pages.v1';
+
+    // --- State ---
+    let tool = 'brush'; // 'brush' | 'eraser' | 'fill'
+    let drawing = false;
+    let last = null;
+    let undoStack = [];
+    let redoStack = [];
+    let pages = [];
+    let currentPageId = null;
+
+    // --- Status ---
+    function setStatus() {
+      const toolLabel = tool === 'brush' ? 'Brush' : tool === 'eraser' ? 'Eraser' : 'Fill';
+      statusEl.textContent = `${toolLabel} • ${sizePicker.value} px • ${colorPicker.value}`;
+    }
+
+    // --- History ---
+    function pushUndo() {
+      undoStack.push(canvas.toDataURL('image/png'));
+      if (undoStack.length > 100) undoStack.shift();
+      redoStack = [];
+    }
+    function restoreFromDataURL(url) {
+      const img = new Image();
+      img.onload = () => { ctx.clearRect(0,0,canvas.width,canvas.height); ctx.drawImage(img,0,0); };
+      img.src = url;
+    }
+
+    // --- Pages ---
+    function savePageToState() {
+      const idx = pages.findIndex(p => p.id === currentPageId);
+      if (idx >= 0) pages[idx].data = canvas.toDataURL('image/png');
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(pages));
+    }
+    function loadPageToCanvas(page) {
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      if (page?.data) restoreFromDataURL(page.data);
+      else { ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,canvas.width,canvas.height); }
+    }
+    function addPage(name = null) {
+      const id = crypto.randomUUID();
+      const page = { id, name: name || `Page ${pages.length + 1}`, data: null };
+      pages.push(page);
+      currentPageId = id;
+      renderPages();
+      loadPageToCanvas(page);
+      undoStack = []; redoStack = []; pushUndo();
+    }
+    function deleteCurrentPage() {
+      if (!currentPageId) return;
+      const idx = pages.findIndex(p => p.id === currentPageId);
+      if (idx >= 0) {
+        pages.splice(idx,1);
+        if (pages.length === 0) addPage('Page 1');
+        else {
+          currentPageId = pages[Math.max(0, idx-1)].id;
+          renderPages();
+          loadPageToCanvas(pages.find(p => p.id === currentPageId));
+          undoStack = []; redoStack = []; pushUndo();
+        }
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(pages));
+      }
+    }
+    function renderPages() {
+      pageSelect.innerHTML = '';
+      pages.forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p.id; opt.textContent = p.name;
+        pageSelect.appendChild(opt);
+      });
+      pageSelect.value = currentPageId;
+    }
+
+    // --- Tools ---
+    function setTool(next) {
+      tool = next;
+      [penBtn, eraserBtn, fillBtn].forEach(b => b.classList.remove('active'));
+      if (tool === 'brush') penBtn.classList.add('active');
+      if (tool === 'eraser') eraserBtn.classList.add('active');
+      if (tool === 'fill') fillBtn.classList.add('active');
+      setStatus();
+    }
+    function fillCanvas() {
+      ctx.fillStyle = colorPicker.value;
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+    }
+
+    // --- Drawing ---
+    function getPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      const x = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left;
+      const y = (e.touches ? e.touches[0].clientY : e.clientY) - rect.top;
+      return { x: Math.max(0, Math.min(canvas.width, x)), y: Math.max(0, Math.min(canvas.height, y)) };
+    }
+    function stroke(from, to) {
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Number(sizePicker.value);
+      ctx.strokeStyle = tool === 'eraser' ? '#ffffff' : colorPicker.value;
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
+      ctx.stroke();
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      pushUndo();
+      if (tool === 'fill') { fillCanvas(); savePageToState(); return; }
+      drawing = true;
+      last = getPos(e);
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!drawing || tool === 'fill') return;
+      const pos = getPos(e);
+      stroke(last, pos);
+      last = pos;
+    });
+    canvas.addEventListener('pointerup', (e) => {
+      if (!drawing) return;
+      drawing = false;
+      last = null;
+      canvas.releasePointerCapture(e.pointerId);
+      savePageToState();
+    });
+    canvas.addEventListener('pointerleave', () => { drawing = false; last = null; });
+
+    // --- Controls ---
+    colorPicker.addEventListener('input', setStatus);
+    sizePicker.addEventListener('input', () => { sizeLabel.textContent = `${sizePicker.value} px`; setStatus(); });
+
+    penBtn.addEventListener('click', () => setTool('brush'));
+    eraserBtn.addEventListener('click', () => setTool('eraser'));
+    fillBtn.addEventListener('click', () => setTool('fill'));
+
+    clearBtn.addEventListener('click', () => {
+      pushUndo();
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,canvas.width,canvas.height);
+      savePageToState();
+    });
+
+    undoBtn.addEventListener('click', () => {
+      if (undoStack.length === 0) return;
+      const last = undoStack.pop();
+      redoStack.push(canvas.toDataURL('image/png'));
+      restoreFromDataURL(last);
+      savePageToState();
+    });
+    redoBtn.addEventListener('click', () => {
+      if (redoStack.length === 0) return;
+      const next = redoStack.pop();
+      undoStack.push(canvas.toDataURL('image/png'));
+      restoreFromDataURL(next);
+      savePageToState();
+    });
+
+    addPageBtn.addEventListener('click', () => {
+      const name = prompt('New page name:', `Page ${pages.length + 1}`);
+      addPage(name || undefined);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(pages));
+    });
+    deletePageBtn.addEventListener('click', () => {
+      if (confirm('Delete current page? This cannot be undone.')) deleteCurrentPage();
+    });
+    pageSelect.addEventListener('change', () => {
+      currentPageId = pageSelect.value;
+      const page = pages.find(p => p.id === currentPageId);
+      loadPageToCanvas(page);
+      undoStack = []; redoStack = []; pushUndo();
+    });
+
+    exportBtn.addEventListener('click', () => {
+      const url = canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url; a.download = (pages.find(p => p.id === currentPageId)?.name || 'IAO Drawing') + '.png';
+      a.click();
+    });
+    saveBtn.addEventListener('click', () => {
+      savePageToState();
+      flash('Saved');
+    });
+    resetAllBtn.addEventListener('click', () => {
+      if (!confirm('Reset all pages and data?')) return;
+      pages = []; currentPageId = null;
+      localStorage.removeItem(STORAGE_KEY);
+      addPage('Page 1');
+      flash('Reset');
+    });
+
+    // --- Swatches ---
+    const swatchesEl = document.getElementById('swatches');
+    SWATCHES.forEach(c => {
+      const s = document.createElement('button');
+      s.className = 'swatch'; s.style.background = c; s.title = c;
+      s.addEventListener('click', () => { colorPicker.value = c; setStatus(); });
+      swatchesEl.appendChild(s);
+    });
+
+    // --- UX helpers ---
+    function flash(text) {
+      statusEl.textContent = text + ' • ' + statusEl.textContent;
+      setTimeout(setStatus, 800);
+    }
+
+    // --- Keyboard shortcuts ---
+    window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undoBtn.click(); }
+      if (e.ctrlKey && e.key.toLowerCase() === 'y') { e.preventDefault(); redoBtn.click(); }
+      if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); saveBtn.click(); }
+      if (!e.ctrlKey) {
+        if (e.key.toLowerCase() === 'b') setTool('brush');
+        if (e.key.toLowerCase() === 'e') setTool('eraser');
+        if (e.key.toLowerCase() === 'f') setTool('fill');
+      }
+    });
+
+    // --- Init ---
+    function init() {
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,canvas.width,canvas.height);
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        pages = raw ? JSON.parse(raw) : [];
+      } catch { pages = []; }
+      if (pages.length === 0) addPage('Page 1');
+      else {
+        currentPageId = pages[0].id;
+        renderPages();
+        loadPageToCanvas(pages[0]);
+        undoStack = []; redoStack = []; pushUndo();
+      }
+      setStatus();
+    }
+    init();
+  </script>
+</body>
+</html>
